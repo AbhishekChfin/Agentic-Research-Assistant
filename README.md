@@ -1,103 +1,93 @@
-# Research Agent
+# Agentic Research Assistant
 
-A multi-agent research assistant that plans, researches, synthesizes, and evaluates answers using LLMs.
+A modular, locally runnable multi-agent research assistant powered by **FastAPI**, **Streamlit**, **LangChain**, **LangGraph**, **Groq (Qwen)**, **Google Gemini**, **PostgreSQL**, and **Qdrant** (with optional local **FAISS**).
 
 ## Architecture
 
 ```
-User Query
-    │
-    ▼
-┌──────────────┐
-│   Planner    │  → Breaks query into subtasks (web / rag)
-└──────┬───────┘
-       ▼
-┌──────────────┐
-│  Researcher  │  → Executes each subtask via Tavily or FAISS RAG
-└──────┬───────┘
-       ▼
-┌──────────────┐
-│  Summarizer  │  → Synthesizes evidence into a final answer
-└──────┬───────┘
-       ▼
-┌──────────────┐
-│    Judge     │  → Evaluates answer quality; retries if needed
-└──────────────┘
+User Query / Pasted Text / Uploaded PDF
+                 │
+                 ▼
+      ┌────────────────────┐
+      │   Memory Reader    │  ← Loads user long-term memory (LangGraph PostgresStore)
+      └─────────┬──────────┘
+                ▼
+      ┌────────────────────┐
+      │Central Orchestrator│◄───────────────────────────────────┐
+      └─────────┬──────────┘                                    │
+                │                                               │
+   ┌────────────┼────────────┬──────────────┬─────────────┐     │
+   ▼            ▼            ▼              ▼             ▼     │
+Planner ──► Researcher ──► Analyst ──► Summarizer ──► Judge ────┘
+(Groq)     (Parallel Send) (Groq)       (Gemini)     (Gemini)
+            web | rag |
+            arxiv | wikipedia
 ```
+
+- **Working Memory**: LangGraph `ResearchGraphState`
+- **Workflow Checkpointing**: PostgreSQL (`PostgresSaver`)
+- **Long-Term User Memory**: LangGraph Store (`PostgresStore`)
+- **Vector Store**: Qdrant (`BAAI/bge-base-en-v1.5` embeddings) + optional `FaissVectorStore`
+- **Document Processing**: PyMuPDF (`pymupdf`) extraction, configurable `MAX_DOCUMENT_TOKENS` check, and recursive chunking
 
 ## Project Structure
 
 ```
 .
-├── main.py                 # FastAPI entry point (routes, background tasks)
-├── src/
-│   ├── planning_agent.py   # Planner, validator, workflow orchestrator
-│   ├── agents.py           # Researcher, summarizer, judge agents
-│   └── research_tools.py   # Tavily web search + FAISS RAG search
-├── templates/
-│   └── index.html          # Web UI
-├── static/
-│   └── style.css           # Styles
-├── data/                   # PDF docs and processed embeddings
-├── docker/
-│   └── entrypoint.sh       # Container startup (Postgres + Uvicorn)
-├── Dockerfile
+├── app/
+│   ├── main.py                      # FastAPI application factory (/health + /api/v1)
+│   ├── core/                        # Settings, logging, custom exceptions
+│   ├── api/                         # FastAPI routes, dependencies, middleware
+│   ├── schemas/                     # Pydantic request, response, agent, document, tool schemas
+│   ├── models/                      # SQLAlchemy ORM models & domain views
+│   ├── repositories/                # PostgreSQL CRUD repositories
+│   ├── integrations/
+│   │   ├── llm/                     # Separate per-role LLM factories
+│   │   ├── database/                # PostgreSQL engine + LangGraph checkpointer/store
+│   │   └── vector_store/            # Qdrant + SentenceTransformer embeddings + optional FAISS
+│   ├── tools/                       # LangChain tools (web_search, rag_search, arxiv_search, wikipedia_search)
+│   ├── agents/                      # LangGraph state, prompts, nodes, edges, graph, registry
+│   ├── services/                    # DocumentService, PDF processor, AgentService
+│   ├── evaluation/                  # Judge evaluator, retrieval/grounding benchmarks, datasets
+│   └── frontend/                    # Streamlit UI & FastAPI HTTP client
+├── tests/
+│   ├── unit/
+│   ├── integration/
+│   └── evaluation/
+├── docker-compose.yml               # Local PostgreSQL + Qdrant
+├── pyproject.toml
 ├── requirements.txt
 └── .env.example
 ```
 
-## Setup
+## Local Setup
 
-### Prerequisites
+1. **Start PostgreSQL and Qdrant**
+   ```bash
+   docker compose up -d
+   ```
 
-- Python 3.11+
-- Docker (optional, for containerized deployment)
+2. **Configure Python environment**
+   ```bash
+   python -m venv .venv
+   source .venv/bin/activate
+   pip install -r requirements.txt
+   cp .env.example .env
+   # Add GROQ_API_KEY, GOOGLE_API_KEY, and TAVILY_API_KEY to .env
+   ```
 
-### Local Development
+3. **Run FastAPI backend**
+   ```bash
+   uvicorn app.main:app --reload --port 8000
+   ```
 
-```bash
-# 1. Clone and enter the project
-cd research_assistant
+4. **Run Streamlit frontend**
+   ```bash
+   streamlit run app/frontend/streamlit_app.py
+   ```
 
-# 2. Create virtual environment
-python -m venv .venv
-source .venv/bin/activate
-
-# 3. Install dependencies
-pip install -r requirements.txt
-
-# 4. Configure environment
-cp .env.example .env
-# Edit .env with your API keys
-
-# 5. Run the app
-uvicorn main:app --reload
-```
-
-Open http://localhost:8000 to use the web UI.
-
-### Docker
+## Running Tests
 
 ```bash
-# Build
-docker build -t research-agent .
-
-# Run
-docker run --rm -it -p 8000:8000 --env-file .env research-agent
+pytest -v
 ```
-
-## Environment Variables
-
-| Variable         | Description              |
-| ---------------- | ------------------------ |
-| `GOOGLE_API_KEY` | Google Gemini API key    |
-| `TAVILY_API_KEY` | Tavily search API key    |
-
-## Tech Stack
-
-- **FastAPI** + **Uvicorn** — Web framework and ASGI server
-- **Gemini 2.5 Flash** — Planning, summarization, and evaluation
-- **Tavily** — Real-time web search
-- **FAISS** + **BGE embeddings** — Local RAG over PDF documents
-- **Pydantic** — Structured I/O for all agents
-- **Docker** + **PostgreSQL** — Containerized deployment with state persistence

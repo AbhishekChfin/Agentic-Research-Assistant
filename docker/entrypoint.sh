@@ -14,4 +14,4 @@ export DATABASE_URL="postgresql://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:-loc
 echo "Database ready at $DATABASE_URL"
 
 # Launch FastAPI
-exec uvicorn main:app --host 0.0.0.0 --port 8000
+exec uvicorn app.main:app --host 0.0.0.0 --port 8000

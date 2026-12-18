@@ -1,0 +1,33 @@
+{
+  "documents": [
+    {
+      "doc_key": "langgraph_guide",
+      "title": "LangGraph Orchestration Guide",
+      "text": "LangGraph models multi-agent workflows as stateful graphs with conditional routing, parallel Send fan-out, and PostgreSQL checkpointing for durable execution."
+    },
+    {
+      "doc_key": "qdrant_rag",
+      "title": "Qdrant Vector Search Notes",
+      "text": "Qdrant stores dense BGE embeddings with cosine distance and supports metadata filtering by document_id for fast retrieval-augmented generation."
+    },
+    {
+      "doc_key": "pymupdf_chunking",
+      "title": "PyMuPDF Ingestion Pipeline",
+      "text": "PyMuPDF extracts text page by page from uploaded PDFs, enforces a maximum token limit before chunking, and splits paragraphs using recursive character splitting."
+    }
+  ],
+  "queries": [
+    {
+      "query": "How does LangGraph support parallel execution and checkpointing?",
+      "expected_doc_keys": ["langgraph_guide"]
+    },
+    {
+      "query": "How are dense BGE vectors filtered by document_id?",
+      "expected_doc_keys": ["qdrant_rag"]
+    },
+    {
+      "query": "Which library extracts PDF text and checks token limits?",
+      "expected_doc_keys": ["pymupdf_chunking"]
+    }
+  ]
+}
