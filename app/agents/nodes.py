@@ -15,7 +15,7 @@ from app.agents.state import ResearchGraphState, SubtaskWorkerInput
 from app.core.exceptions import ExternalToolError, LLMInvocationError
 from app.core.logging import get_logger
 from app.evaluation.evaluators import evaluate_report, format_evidence_for_prompt
-from app.integrations.database.memory import read_user_memory, write_user_memory
+from app.integrations.database.memory import get_memory_manager
 from app.integrations.llm import (
     get_analyst_llm,
     get_planner_llm,
@@ -65,9 +65,11 @@ def _deduplicate_citations(findings: list[EvidenceItem]) -> list[Citation]:
 def memory_reader_node(state: ResearchGraphState, store: Optional[BaseStore] = None) -> dict:
     """Load relevant past research memory for the user before planning."""
     user_id = state.get("user_id") or "default"
-    memories = read_user_memory(store, user_id=user_id, query=state["query"])
+    mgr = get_memory_manager()
+    memories = mgr.load_user_memory(store, user_id=user_id, query=state["query"])
     return {
         "user_memory": memories,
+        **mgr.set_kv("loaded_memory_count", len(memories)),
         "execution_trace": [f"memory_reader: loaded {len(memories)} memory item(s)"],
     }
 
@@ -299,7 +301,8 @@ def research_aggregator_node(state: ResearchGraphState) -> dict:
 def analyst_node(state: ResearchGraphState) -> dict:
     """Analyst agent synthesizing collected evidence and flagging critical gaps."""
     plan = state.get("plan")
-    findings = state.get("findings", [])
+    mgr = get_memory_manager()
+    findings = mgr.select_evidence_context(state.get("findings", []))
     llm = get_analyst_llm()
 
     prompt = ANALYST_PROMPT.format(
@@ -319,6 +322,12 @@ def analyst_node(state: ResearchGraphState) -> dict:
 
     return {
         "analysis": report,
+        **mgr.set_kv_many(
+            {
+                "needs_more_research": report.needs_more_research,
+                "gap_count": len(report.contradictions_or_gaps),
+            }
+        ),
         "execution_trace": [
             f"analyst: {len(report.key_insights)} insight(s), needs_more_research={report.needs_more_research}"
         ],
@@ -328,7 +337,8 @@ def analyst_node(state: ResearchGraphState) -> dict:
 def summarizer_node(state: ResearchGraphState) -> dict:
     """Summarizer agent writing a structured, citation-grounded research report."""
     plan = state.get("plan")
-    findings = state.get("findings", [])
+    mgr = get_memory_manager()
+    findings = mgr.select_evidence_context(state.get("findings", []))
     analysis = state.get("analysis")
     prev_eval = state.get("evaluation")
     is_revision = prev_eval is not None and not prev_eval.passed
@@ -362,6 +372,7 @@ def summarizer_node(state: ResearchGraphState) -> dict:
         "citations": citations,
         "evaluation": None,  # Reset so Judge evaluates the new draft
         "revision_count": revision_count,
+        **mgr.set_kv("citation_count", len(citations)),
         "execution_trace": [f"summarizer: generated report ({len(citations)} citation(s))"],
     }
 
@@ -372,15 +383,23 @@ def judge_node(state: ResearchGraphState) -> dict:
     if plan is None:
         raise LLMInvocationError("Cannot run Judge without a ResearchPlan.")
 
+    mgr = get_memory_manager()
+    findings = mgr.select_evidence_context(state.get("findings", []))
     evaluation = evaluate_report(
         query=state["query"],
         answer=state.get("draft_answer", ""),
         plan=plan,
-        findings=state.get("findings", []),
+        findings=findings,
         analysis=state.get("analysis"),
     )
     return {
         "evaluation": evaluation,
+        **mgr.set_kv_many(
+            {
+                "last_judge_score": evaluation.score,
+                "last_judge_passed": evaluation.passed,
+            }
+        ),
         "execution_trace": [f"judge: passed={evaluation.passed}, score={evaluation.score:.2f}"],
     }
 
@@ -390,20 +409,20 @@ def memory_writer_node(
     config: Optional[RunnableConfig] = None,
     store: Optional[BaseStore] = None,
 ) -> dict:
-    """Persist final research summary into user long-term memory and set final status."""
+    """Promote final research summary from working memory into persistent user memory."""
     evaluation = state.get("evaluation")
     final_status = "completed" if (evaluation and evaluation.passed) else "completed_with_caveats"
     thread_id = ((config or {}).get("configurable") or {}).get("thread_id", "")
 
-    write_user_memory(
+    mgr = get_memory_manager()
+    promoted = mgr.promote_to_long_term(
         store,
-        user_id=state.get("user_id") or "default",
-        run_id=str(thread_id),
-        query=state["query"],
-        summary=state.get("draft_answer", ""),
-        sources=[c.url or c.title for c in state.get("citations", [])],
+        {**state, "status": final_status},
+        thread_id=str(thread_id),
     )
+    action = "saved memory" if promoted else "skipped persistent promotion"
     return {
         "status": final_status,
-        "execution_trace": [f"memory_writer: saved memory, status={final_status}"],
+        **mgr.set_kv("memory_promoted", promoted),
+        "execution_trace": [f"memory_writer: {action}, status={final_status}"],
     }

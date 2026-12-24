@@ -12,14 +12,10 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.agents.graph import build_research_graph
-from app.agents.state import ResearchGraphState
 from app.core.config import get_settings
 from app.core.exceptions import ResearchAssistantError
 from app.core.logging import get_logger
-from app.integrations.database.memory import (
-    open_in_memory_persistence,
-    open_postgres_persistence,
-)
+from app.integrations.database.memory import MemoryManager, get_memory_manager
 from app.integrations.database.postgres import get_session_factory
 from app.models.database import ResearchTaskRecord
 from app.repositories.task_repository import ResearchTaskRepository
@@ -52,9 +48,11 @@ class AgentService:
         self,
         session_factory: sessionmaker[Session] | None = None,
         persistence_factory: Callable[[], AbstractContextManager[tuple[Any, Any]]] | None = None,
+        memory_manager: MemoryManager | None = None,
     ) -> None:
         self.session_factory = session_factory or get_session_factory()
         self.persistence_factory = persistence_factory
+        self.memory_manager = memory_manager or get_memory_manager()
 
     def start_research(
         self,
@@ -118,19 +116,11 @@ class AgentService:
 
             with self._open_persistence() as (checkpointer, store):
                 graph = build_research_graph(checkpointer=checkpointer, store=store)
-                initial_state: ResearchGraphState = {
-                    "query": task.query,
-                    "user_id": task.user_id,
-                    "document_id": task.document_id,
-                    "findings": [],
-                    "execution_trace": [],
-                    "plan_attempts": 0,
-                    "research_rounds": 0,
-                    "revision_count": 0,
-                    "max_plan_attempts": 3,
-                    "max_research_rounds": 2,
-                    "max_revisions": 2,
-                }
+                initial_state = self.memory_manager.init_working_state(
+                    task.query,
+                    user_id=task.user_id,
+                    document_id=task.document_id,
+                )
                 config = {"configurable": {"thread_id": task.thread_id}}
 
                 accumulated_findings: list[dict] = []
@@ -198,6 +188,9 @@ class AgentService:
                     task,
                     status=final_status,
                     current_phase=final_status,
+                    findings_json=_serialize_item(final_values.get("findings"))
+                    if final_values.get("findings") is not None
+                    else task.findings_json,
                     report_text=final_values.get("draft_answer") or task.report_text,
                     citations_json=_serialize_item(final_values.get("citations"))
                     if final_values.get("citations") is not None
@@ -278,31 +271,4 @@ class AgentService:
             return self.persistence_factory()
 
         settings = get_settings()
-        if settings.APP_ENV == "test":
-            return open_in_memory_persistence()
-
-        return _SafePostgresPersistence(settings.psycopg_database_url)
-
-
-class _SafePostgresPersistence(AbstractContextManager[tuple[Any, Any]]):
-    """Uses PostgresSaver/PostgresStore when reachable, falling back cleanly if unavailable."""
-
-    def __init__(self, db_uri: str) -> None:
-        self.db_uri = db_uri
-        self._inner: AbstractContextManager[tuple[Any, Any]] | None = None
-
-    def __enter__(self) -> tuple[Any, Any]:
-        try:
-            self._inner = open_postgres_persistence(self.db_uri)
-            return self._inner.__enter__()
-        except Exception as exc:
-            logger.warning(
-                "Postgres LangGraph persistence unavailable (%s); falling back to in-memory persistence.",
-                exc,
-            )
-            self._inner = open_in_memory_persistence()
-            return self._inner.__enter__()
-
-    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
-        if self._inner is not None:
-            self._inner.__exit__(exc_type, exc_val, exc_tb)
+        return self.memory_manager.open_persistence(use_postgres=(settings.APP_ENV != "test"))

@@ -53,21 +53,25 @@ class Settings(BaseSettings):
     PLANNER_TEMPERATURE: float = 0.0
     PLANNER_MAX_TOKENS: int | None = 1500
 
+    # Researcher
     RESEARCHER_PROVIDER: LLMProvider = "groq"
     RESEARCHER_LLM: str = "qwen/qwen3.8-27b"
     RESEARCHER_TEMPERATURE: float = 0.0
     RESEARCHER_MAX_TOKENS: int | None = 2000
 
+    # Analyst
     ANALYST_PROVIDER: LLMProvider = "groq"
     ANALYST_LLM: str = "qwen/qwen3.8-27b"
     ANALYST_TEMPERATURE: float = 0.0
     ANALYST_MAX_TOKENS: int | None = 2000
 
+    # Summarizer
     SUMMARIZER_PROVIDER: LLMProvider = "google_genai"
     SUMMARIZER_LLM: str = "gemini-2.5-flash"
     SUMMARIZER_TEMPERATURE: float = 0.2
     SUMMARIZER_MAX_TOKENS: int | None = 4096
 
+    # Judge
     JUDGE_PROVIDER: LLMProvider = "google_genai"
     JUDGE_LLM: str = "gemini-3.8-flash"
     JUDGE_TEMPERATURE: float = 0.0
@@ -90,6 +94,11 @@ class Settings(BaseSettings):
     QDRANT_URL: str | None = None
     QDRANT_API_KEY: SecretStr | None = None
     QDRANT_COLLECTION_NAME: str = "research_documents"
+
+    # Memory Management
+    MAX_WORKING_FINDINGS: int = 25
+    MAX_USER_MEMORIES: int = 5
+    MIN_MEMORY_SAVE_SCORE: float = 0.6
 
     # Embeddings, Document Processing & Local Storage
     EMBEDDING_MODEL: str = "BAAI/bge-base-en-v1.5"

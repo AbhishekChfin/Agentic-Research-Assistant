@@ -11,6 +11,7 @@ from langgraph.store.base import BaseStore
 from app.agents.graph import build_research_graph
 from app.agents.state import ResearchGraphState
 from app.core.config import AgentRole
+from app.integrations.database.memory import get_memory_manager
 
 
 @dataclass(frozen=True)
@@ -71,18 +72,13 @@ def run_research_workflow(
     """Compile and execute the LangGraph research workflow for a query."""
     graph = build_research_graph(checkpointer=checkpointer, store=store)
     resolved_thread_id = thread_id or str(uuid.uuid4())
-    initial_state: ResearchGraphState = {
-        "query": query,
-        "user_id": user_id,
-        "document_id": document_id,
-        "findings": [],
-        "execution_trace": [],
-        "plan_attempts": 0,
-        "research_rounds": 0,
-        "revision_count": 0,
-        "max_plan_attempts": max_plan_attempts,
-        "max_research_rounds": max_research_rounds,
-        "max_revisions": max_revisions,
-    }
+    initial_state = get_memory_manager().init_working_state(
+        query,
+        user_id=user_id,
+        document_id=document_id,
+        max_plan_attempts=max_plan_attempts,
+        max_research_rounds=max_research_rounds,
+        max_revisions=max_revisions,
+    )
     config = {"configurable": {"thread_id": resolved_thread_id}}
     return graph.invoke(initial_state, config=config)
