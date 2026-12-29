@@ -58,6 +58,7 @@ def test_full_pipeline_pdf_rag_tools_langgraph_and_persistence(tmp_path: Path) -
         PDF_UPLOAD_DIR=tmp_path / "docs",
         EMBEDDING_DIM=len(vocab),
         QDRANT_COLLECTION_NAME="pipeline_docs",
+        DIRECT_CONTEXT_TOKEN_THRESHOLD=0,
         MAX_DOCUMENT_TOKENS=10_000,
     )
 
@@ -221,3 +222,98 @@ def test_full_pipeline_pdf_rag_tools_langgraph_and_persistence(tmp_path: Path) -
         [EvidenceItem(**item) for item in detail.findings],
     )
     assert grounding.grounding_ratio == 1.0
+
+
+def test_pipeline_direct_context_skips_rag_for_small_pdf(tmp_path: Path) -> None:
+    """Small PDFs <= DIRECT_CONTEXT_TOKEN_THRESHOLD skip Qdrant and pass full text directly."""
+    db_path = tmp_path / "direct_pipeline.db"
+    engine = create_engine(f"sqlite:///{db_path}", connect_args={"check_same_thread": False})
+    Base.metadata.create_all(bind=engine)
+    session_factory = sessionmaker(bind=engine, autocommit=False, autoflush=False, expire_on_commit=False)
+
+    test_settings = Settings(
+        _env_file=None,
+        APP_ENV="test",
+        PDF_UPLOAD_DIR=tmp_path / "docs",
+        DIRECT_CONTEXT_TOKEN_THRESHOLD=4_000,
+        MAX_DOCUMENT_TOKENS=10_000,
+    )
+    pdf_bytes = _make_pdf_bytes(["CoALA defines working, episodic, semantic, and procedural memory."])
+
+    with (
+        patch("app.services.pdf_processor.get_settings", return_value=test_settings),
+        patch("app.services.document_service.get_settings", return_value=test_settings),
+        patch("app.services.document_service.embed_texts") as embed_mock,
+    ):
+        db = session_factory()
+        ingested = DocumentService(db=db).ingest_pdf_bytes("coala_short.pdf", pdf_bytes)
+        assert ingested.status == "direct"
+        assert ingested.chunk_count == 0
+        embed_mock.assert_not_called()
+
+        plan = ResearchPlan(
+            query="Explain CoALA memories",
+            subtasks=[Subtask(id="s1", task="Check CoALA paper on arXiv", mode="arxiv")],
+        )
+        analysis = AnalysisReport(
+            key_insights=["CoALA defines 4 memory types directly from uploaded PDF and arXiv."],
+            needs_more_research=False,
+        )
+        eval_pass = EvaluationResult(passed=True, score=0.95, summary="Grounded", confidence=0.95)
+
+        planner_llm = MagicMock()
+        planner_llm.with_structured_output.return_value.invoke.return_value = plan
+        analyst_llm = MagicMock()
+        analyst_llm.with_structured_output.return_value.invoke.return_value = analysis
+        judge_llm = MagicMock()
+        judge_llm.with_structured_output.return_value.invoke.return_value = eval_pass
+        summarizer_llm = MagicMock()
+        summarizer_llm.invoke.return_value = AIMessage(
+            content="Per coala_short.pdf and CoALA Paper, agents use working, episodic, semantic, and procedural memory."
+        )
+        researcher_llm = MagicMock()
+        researcher_llm.bind_tools.return_value.invoke.return_value = AIMessage(content="")
+
+        fake_arxiv_paper = SimpleNamespace(
+            title="CoALA Paper",
+            summary="Cognitive Architectures for Language Agents.",
+            entry_id="https://arxiv.org/abs/2309.02427",
+            published=datetime(2023, 9, 5, tzinfo=timezone.utc),
+            authors=[SimpleNamespace(name="Theodore Sumers")],
+            primary_category="cs.AI",
+            pdf_url="https://arxiv.org/pdf/2309.02427",
+        )
+        mock_arxiv_client = MagicMock()
+        mock_arxiv_client.results.return_value = [fake_arxiv_paper]
+
+        with (
+            patch("app.agents.nodes.get_planner_llm", return_value=planner_llm),
+            patch("app.agents.nodes.get_researcher_llm", return_value=researcher_llm),
+            patch("app.agents.nodes.get_analyst_llm", return_value=analyst_llm),
+            patch("app.agents.nodes.get_summarizer_llm", return_value=summarizer_llm),
+            patch("app.evaluation.evaluators.get_judge_llm", return_value=judge_llm),
+            patch("app.tools.arxiv_tool.arxiv.Client", return_value=mock_arxiv_client),
+        ):
+            agent_service = AgentService(
+                session_factory=session_factory,
+                persistence_factory=open_in_memory_persistence,
+            )
+            created = agent_service.start_research(
+                db,
+                ResearchRequest(
+                    query="Explain CoALA memories",
+                    document_id=ingested.document_id,
+                    run_async=False,
+                ),
+            )
+            detail = agent_service.get_task_detail(db, created.task_id)
+
+        db.close()
+
+    engine.dispose()
+
+    assert detail is not None
+    assert detail.status == "completed"
+    assert len(detail.findings) == 2
+    assert any(f["subtask_id"] == "direct_context" and "CoALA" in f["claim"] for f in detail.findings)
+    assert any(c["title"] == "coala_short.pdf" for c in detail.citations)

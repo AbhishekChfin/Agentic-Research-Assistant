@@ -158,11 +158,21 @@ def planner_node(state: ResearchGraphState) -> dict:
     """Planner agent decomposing the research query into 1-4 structured subtasks."""
     llm = get_planner_llm()
     doc_id = state.get("document_id")
-    doc_context = (
-        f"A user document (document_id={doc_id}) is attached; include at least one 'rag' subtask."
-        if doc_id
-        else "No specific document ID was forced; use 'rag' only if local uploaded docs are relevant."
-    )
+    direct_context = (state.get("direct_context") or "").strip()
+    doc_name = state.get("document_name") or doc_id or "uploaded document"
+
+    if direct_context:
+        doc_context = (
+            f"The full text of '{doc_name}' is already loaded in working context (direct-context mode). "
+            "Do NOT schedule a 'rag' subtask for it; choose 'web', 'arxiv', or 'wikipedia' if external context helps.\n\n"
+            f"Document content preview:\n{direct_context[:1500]}"
+        )
+    elif doc_id:
+        doc_context = (
+            f"A large user document (document_id={doc_id}) is indexed in Qdrant; include at least one 'rag' subtask."
+        )
+    else:
+        doc_context = "No specific document ID was forced; use 'rag' only if local uploaded docs are relevant."
     memories = state.get("user_memory") or ["None"]
     feedback = state.get("validation_feedback") or ["No previous validation errors."]
 
@@ -203,7 +213,9 @@ def validate_plan_node(state: ResearchGraphState) -> dict:
         ids = [s.id for s in plan.subtasks]
         if len(ids) != len(set(ids)):
             errors.append("Subtask IDs must be unique.")
-        if state.get("document_id") and not any(s.mode == "rag" for s in plan.subtasks):
+        if state.get("document_id") and not state.get("direct_context") and not any(
+            s.mode == "rag" for s in plan.subtasks
+        ):
             errors.append("A document_id is attached; include at least one 'rag' subtask.")
 
     is_valid = len(errors) == 0

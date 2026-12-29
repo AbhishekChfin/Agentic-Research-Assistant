@@ -48,6 +48,7 @@ def test_retrieval_quality_precision_recall_and_mrr() -> None:
         _env_file=None,
         EMBEDDING_DIM=len(vocab),
         QDRANT_COLLECTION_NAME="eval_docs",
+        DIRECT_CONTEXT_TOKEN_THRESHOLD=0,
         MAX_DOCUMENT_TOKENS=10_000,
     )
 

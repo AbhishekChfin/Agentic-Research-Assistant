@@ -31,6 +31,7 @@ class TextIngestRequest(BaseModel):
     title: str = Field(default="Pasted Research Notes", min_length=1, max_length=180)
     text: str = Field(min_length=1)
     max_tokens: int | None = Field(default=None, ge=1)
+    force_rag: bool = Field(default=False)
 
 
 class SaveReportRequest(BaseModel):

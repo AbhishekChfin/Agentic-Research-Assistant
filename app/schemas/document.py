@@ -32,6 +32,7 @@ class IngestedDocumentResult(BaseModel):
     chunk_count: int
     collection_name: str
     status: str
+    retrieval_mode: Literal["direct_context", "rag"] = "rag"
     file_path: str | None = None
     deduplicated: bool = False
 

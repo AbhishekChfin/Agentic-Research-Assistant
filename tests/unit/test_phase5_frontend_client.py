@@ -50,3 +50,16 @@ def test_streamlit_app_imports_cleanly() -> None:
 
     assert callable(ui.main)
     assert callable(ui.render_research_tab)
+
+
+def test_streamlit_script_runs_without_pythonpath() -> None:
+    import subprocess
+    import sys
+
+    proc = subprocess.run(
+        [sys.executable, "app/frontend/streamlit_app.py"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr

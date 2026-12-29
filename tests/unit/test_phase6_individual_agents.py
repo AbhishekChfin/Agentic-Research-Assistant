@@ -117,6 +117,12 @@ def test_validate_plan_node_rules() -> None:
     assert res_doc["plan_valid"] is False
     assert "rag" in res_doc["validation_feedback"][0]
 
+    # When direct_context is already loaded, 'rag' subtask is NOT required
+    res_direct = validate_plan_node(
+        {"plan": missing_rag, "document_id": "doc-1", "direct_context": "Full short PDF text"}
+    )
+    assert res_direct["plan_valid"] is True
+
 
 def test_individual_planner_analyst_summarizer_judge_and_memory_nodes() -> None:
     plan = ResearchPlan(query="Test", subtasks=[Subtask(id="s1", task="Do work", mode="arxiv")])

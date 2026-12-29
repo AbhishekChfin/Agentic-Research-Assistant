@@ -17,6 +17,7 @@ from app.core.logging import get_logger
 from app.schemas.agent import EvidenceItem
 
 logger = get_logger(__name__)
+_SETUP_DONE_URIS: set[str] = set()
 
 
 class MemoryManager:
@@ -52,6 +53,9 @@ class MemoryManager:
         *,
         user_id: str = "default",
         document_id: str | None = None,
+        document_name: str | None = None,
+        direct_context: str = "",
+        initial_findings: list[EvidenceItem] | None = None,
         max_plan_attempts: int = 3,
         max_research_rounds: int = 2,
         max_revisions: int = 2,
@@ -61,6 +65,9 @@ class MemoryManager:
             query,
             user_id=user_id,
             document_id=document_id,
+            document_name=document_name,
+            direct_context=direct_context,
+            initial_findings=initial_findings,
             max_plan_attempts=max_plan_attempts,
             max_research_rounds=max_research_rounds,
             max_revisions=max_revisions,
@@ -251,7 +258,7 @@ def write_user_memory(
 def open_postgres_persistence(
     db_uri: str | None = None,
 ) -> Iterator[tuple[BaseCheckpointSaver, BaseStore]]:
-    """Open PostgreSQL-backed LangGraph checkpointer and store, setting up tables idempotently."""
+    """Open PostgreSQL-backed LangGraph checkpointer and store, setting up tables idempotently once."""
     from langgraph.checkpoint.postgres import PostgresSaver
     from langgraph.store.postgres import PostgresStore
 
@@ -260,10 +267,18 @@ def open_postgres_persistence(
         PostgresSaver.from_conn_string(uri) as checkpointer,
         PostgresStore.from_conn_string(uri) as store,
     ):
-        checkpointer.setup()
-        store.setup()
-        logger.info("Initialized LangGraph PostgresSaver and PostgresStore")
+        if uri not in _SETUP_DONE_URIS:
+            checkpointer.setup()
+            store.setup()
+            _SETUP_DONE_URIS.add(uri)
+            logger.info("Initialized LangGraph PostgresSaver and PostgresStore")
         yield checkpointer, store
+
+
+def ensure_langgraph_persistence_setup(db_uri: str | None = None) -> None:
+    """Initialize LangGraph PostgresSaver and PostgresStore tables once at app startup."""
+    with open_postgres_persistence(db_uri):
+        pass
 
 
 @contextmanager

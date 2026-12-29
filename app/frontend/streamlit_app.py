@@ -3,10 +3,16 @@
 from __future__ import annotations
 
 import os
+import sys
 import time
+from pathlib import Path
 from typing import Any
 
 import streamlit as st
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
 from app.frontend.api_client import ApiClientError, ResearchApiClient
 
@@ -32,16 +38,22 @@ def render_sidebar(api_url: str) -> tuple[ResearchApiClient, str, str | None]:
             st.error(f"Backend unreachable: {exc}")
 
         st.divider()
-        st.subheader("Upload PDF (PyMuPDF + Qdrant)")
+        st.subheader("Upload PDF (PyMuPDF + Token Routing)")
         uploaded = st.file_uploader("Choose a PDF file", type=["pdf"])
-        if uploaded is not None and st.button("Upload & Index PDF", use_container_width=True):
-            with st.spinner("Extracting, checking tokens, and indexing..."):
+        if uploaded is not None and st.button("Upload & Process PDF", use_container_width=True):
+            with st.spinner("Extracting and checking token threshold..."):
                 try:
                     res = client.upload_pdf(uploaded.name, uploaded.getvalue())
-                    st.success(
-                        f"Indexed `{res['filename']}` "
-                        f"({res['page_count']} pages, {res['token_count']} tokens, {res['chunk_count']} chunks)"
-                    )
+                    if res.get("status") == "direct":
+                        st.success(
+                            f"Direct Context `{res['filename']}` "
+                            f"({res['page_count']} pages, {res['token_count']} tokens; skipped RAG)"
+                        )
+                    else:
+                        st.success(
+                            f"Indexed `{res['filename']}` in Qdrant "
+                            f"({res['page_count']} pages, {res['token_count']} tokens, {res['chunk_count']} chunks)"
+                        )
                     st.session_state["selected_doc_id"] = res["document_id"]
                 except ApiClientError as exc:
                     st.error(str(exc))
@@ -54,11 +66,15 @@ def render_sidebar(api_url: str) -> tuple[ResearchApiClient, str, str | None]:
 
         doc_options: dict[str, str | None] = {"All / None selected": None}
         for doc in docs:
-            if doc.get("status") == "indexed":
-                label = f"{doc['filename']} ({doc['chunk_count']} chunks)"
+            doc_status = doc.get("status")
+            if doc_status == "direct":
+                label = f"{doc['filename']} (direct: {doc['token_count']} tokens)"
+                doc_options[label] = doc["id"]
+            elif doc_status == "indexed":
+                label = f"{doc['filename']} (RAG: {doc['chunk_count']} chunks)"
                 doc_options[label] = doc["id"]
 
-        chosen_label = st.selectbox("Scope RAG to Document", options=list(doc_options.keys()))
+        chosen_label = st.selectbox("Attach Document to Query", options=list(doc_options.keys()))
         return client, user_id, doc_options[chosen_label]
 
 

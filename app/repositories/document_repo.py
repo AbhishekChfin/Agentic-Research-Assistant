@@ -43,5 +43,4 @@ class DocumentRepository(BaseRepository[DocumentRecord]):
         record.error_message = error_message
         self.session.add(record)
         self.session.commit()
-        self.session.refresh(record)
         return record

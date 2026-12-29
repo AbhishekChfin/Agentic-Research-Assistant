@@ -1,0 +1,1 @@
+Qdrant stores dense BGE embeddings with cosine distance and supports metadata filtering by document_id for fast retrieval-augmented generation.

@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_groq import ChatGroq
+from sqlalchemy.exc import OperationalError
 
 from app.core.config import Settings, get_settings
 from app.core.exceptions import ConfigurationError, ResearchAssistantError
@@ -130,3 +131,16 @@ def test_custom_exception_handler() -> None:
         "message": "something failed",
         "details": {"phase": 1},
     }
+
+
+def test_sqlalchemy_exception_handler_returns_503() -> None:
+    app = create_app()
+
+    @app.get("/db-boom")
+    async def db_boom():
+        raise OperationalError("SELECT 1", {}, Exception("connection failed"))
+
+    client = TestClient(app, raise_server_exceptions=False)
+    resp = client.get("/db-boom")
+    assert resp.status_code == 503
+    assert resp.json()["error"] == "database_error"

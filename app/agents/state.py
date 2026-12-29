@@ -58,6 +58,8 @@ class ResearchGraphState(TypedDict, total=False):
     query: str
     user_id: str
     document_id: str | None
+    document_name: str | None
+    direct_context: str
 
     # Long-term memory context loaded from LangGraph Store
     user_memory: list[str]
@@ -103,6 +105,9 @@ def create_initial_state(
     *,
     user_id: str = "default",
     document_id: str | None = None,
+    document_name: str | None = None,
+    direct_context: str = "",
+    initial_findings: list[EvidenceItem] | None = None,
     max_plan_attempts: int = 3,
     max_research_rounds: int = 2,
     max_revisions: int = 2,
@@ -112,9 +117,11 @@ def create_initial_state(
         "query": query,
         "user_id": user_id or "default",
         "document_id": document_id,
+        "document_name": document_name,
+        "direct_context": direct_context,
         "user_memory": [],
         "scratchpad": {},
-        "findings": [],
+        "findings": list(initial_findings or []),
         "execution_trace": [],
         "plan_attempts": 0,
         "research_rounds": 0,

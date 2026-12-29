@@ -59,6 +59,7 @@ def api_client(tmp_path: Path):
         PDF_UPLOAD_DIR=tmp_path / "docs",
         EMBEDDING_DIM=8,
         QDRANT_COLLECTION_NAME="test_api_docs",
+        DIRECT_CONTEXT_TOKEN_THRESHOLD=5,
         MAX_DOCUMENT_TOKENS=5000,
     )
 
@@ -113,14 +114,26 @@ def test_list_agents_and_request_id_header(api_client) -> None:
 
 def test_upload_pdf_and_token_limit_error(api_client) -> None:
     client, _ = api_client
-    pdf_bytes = _make_pdf_bytes("FastAPI integrates cleanly with PyMuPDF and Qdrant.")
+    short_pdf = _make_pdf_bytes("Short note.")
+    direct_resp = client.post(
+        "/api/v1/documents/upload",
+        files={"file": ("short.pdf", short_pdf, "application/pdf")},
+    )
+    assert direct_resp.status_code == 201
+    direct_data = direct_resp.json()
+    assert direct_data["status"] == "direct"
+    assert direct_data["retrieval_mode"] == "direct_context"
+    assert direct_data["chunk_count"] == 0
+
+    rag_pdf = _make_pdf_bytes("FastAPI integrates cleanly with PyMuPDF and Qdrant.")
     resp = client.post(
         "/api/v1/documents/upload",
-        files={"file": ("notes.pdf", pdf_bytes, "application/pdf")},
+        files={"file": ("notes.pdf", rag_pdf, "application/pdf")},
     )
     assert resp.status_code == 201
     data = resp.json()
     assert data["status"] == "indexed"
+    assert data["retrieval_mode"] == "rag"
     assert data["source_type"] == "pdf"
 
     # Exceeding token limit returns 422 JSON error
@@ -134,7 +147,7 @@ def test_upload_pdf_and_token_limit_error(api_client) -> None:
 
     list_resp = client.get("/api/v1/documents")
     assert list_resp.status_code == 200
-    assert len(list_resp.json()) == 2
+    assert len(list_resp.json()) == 3
 
 
 def test_research_workflow_with_pasted_text_history_and_saved_reports(api_client) -> None:

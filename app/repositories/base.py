@@ -22,7 +22,6 @@ class BaseRepository(Generic[ModelT]):
     def add(self, instance: ModelT) -> ModelT:
         self.session.add(instance)
         self.session.commit()
-        self.session.refresh(instance)
         return instance
 
     def get_by_id(self, record_id: str) -> ModelT | None:

@@ -132,6 +132,7 @@ def test_document_service_end_to_end_qdrant_faiss_and_dedup(
         PDF_UPLOAD_DIR=tmp_path / "docs",
         EMBEDDING_DIM=8,
         QDRANT_COLLECTION_NAME="test_docs",
+        DIRECT_CONTEXT_TOKEN_THRESHOLD=0,
         MAX_DOCUMENT_TOKENS=5000,
     )
 
@@ -186,3 +187,54 @@ def test_document_service_end_to_end_qdrant_faiss_and_dedup(
         assert statuses["paper.pdf"] == "indexed"
         assert statuses["Custom_Notes"] == "indexed"
         assert statuses["too_big.pdf"] == "failed"
+
+
+def test_direct_context_threshold_skips_rag_and_loads_text(
+    sqlite_session: Session,
+    tmp_path: Path,
+) -> None:
+    pdf_bytes = _make_pdf_bytes(["Short paper about CoALA memory architecture."])
+    memory_qdrant = QdrantClient(":memory:")
+    test_settings = Settings(
+        _env_file=None,
+        PDF_UPLOAD_DIR=tmp_path / "docs",
+        EMBEDDING_DIM=8,
+        QDRANT_COLLECTION_NAME="test_direct_docs",
+        DIRECT_CONTEXT_TOKEN_THRESHOLD=500,
+        MAX_DOCUMENT_TOKENS=5000,
+    )
+
+    with (
+        patch("app.services.pdf_processor.get_settings", return_value=test_settings),
+        patch("app.services.document_service.get_settings", return_value=test_settings),
+        patch("app.integrations.vector_store.qdrant.get_settings", return_value=test_settings),
+        patch("app.integrations.vector_store.qdrant.get_qdrant_client", return_value=memory_qdrant),
+        patch("app.services.document_service.embed_texts") as embed_mock,
+    ):
+        service = DocumentService(db=sqlite_session)
+
+        # Within threshold -> skips embedding & Qdrant
+        direct_pdf = service.ingest_pdf_bytes("coala.pdf", pdf_bytes)
+        assert direct_pdf.status == "direct"
+        assert direct_pdf.retrieval_mode == "direct_context"
+        assert direct_pdf.chunk_count == 0
+        embed_mock.assert_not_called()
+
+        loaded_pdf = service.load_direct_context(direct_pdf.document_id)
+        assert loaded_pdf is not None
+        assert loaded_pdf[0] == "coala.pdf"
+        assert "CoALA memory architecture" in loaded_pdf[1]
+
+        direct_txt = service.ingest_text("Quick Notes", "Short pasted notes for research.")
+        assert direct_txt.status == "direct"
+        loaded_txt = service.load_direct_context(direct_txt.document_id)
+        assert loaded_txt is not None
+        assert "Short pasted notes" in loaded_txt[1]
+
+        # force_rag=True overrides threshold and indexes into Qdrant
+        embed_mock.side_effect = lambda texts: [_deterministic_vector(t, 8) for t in texts]
+        forced_rag = service.ingest_text("Forced RAG", "Same short notes forced to RAG.", force_rag=True)
+        assert forced_rag.status == "indexed"
+        assert forced_rag.retrieval_mode == "rag"
+        assert forced_rag.chunk_count >= 1
+        assert service.load_direct_context(forced_rag.document_id) is None

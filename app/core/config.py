@@ -84,7 +84,7 @@ class Settings(BaseSettings):
     POSTGRES_PASSWORD: str = "research_pass"
     POSTGRES_DB: str = "research_assistant"
     POSTGRES_HOST: str = "localhost"
-    POSTGRES_PORT: int = 5432
+    POSTGRES_PORT: int = 5433
     DATABASE_URL: str | None = None
     DB_ECHO: bool = False
 
@@ -97,13 +97,14 @@ class Settings(BaseSettings):
 
     # Memory Management
     MAX_WORKING_FINDINGS: int = 25
-    MAX_USER_MEMORIES: int = 5
+    MAX_USER_MEMORIES: int = 10
     MIN_MEMORY_SAVE_SCORE: float = 0.6
 
     # Embeddings, Document Processing & Local Storage
     EMBEDDING_MODEL: str = "BAAI/bge-base-en-v1.5"
     EMBEDDING_DIM: int = 768
     MAX_PDF_FILE_SIZE_MB: int = 25
+    DIRECT_CONTEXT_TOKEN_THRESHOLD: int = 4_000
     MAX_DOCUMENT_TOKENS: int = 100_000
     CHUNK_SIZE: int = 800
     CHUNK_OVERLAP: int = 120

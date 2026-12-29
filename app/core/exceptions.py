@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.logging import get_logger
 
@@ -76,5 +77,17 @@ def register_exception_handlers(app: FastAPI) -> None:
                 "error": exc.error_code,
                 "message": exc.message,
                 "details": exc.details,
+            },
+        )
+
+    @app.exception_handler(SQLAlchemyError)
+    async def handle_db_error(_: Request, exc: SQLAlchemyError) -> JSONResponse:
+        logger.error("Database error: %s", exc)
+        return JSONResponse(
+            status_code=503,
+            content={
+                "error": "database_error",
+                "message": "Database connection or query failed. Ensure PostgreSQL is running and accessible.",
+                "details": {"detail": str(exc)},
             },
         )

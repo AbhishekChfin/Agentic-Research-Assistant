@@ -78,6 +78,33 @@ def save_pdf_locally(
     return dest
 
 
+def save_text_locally(
+    title: str,
+    text: str,
+    document_id: str,
+    target_dir: Path | None = None,
+) -> Path:
+    """Persist raw/pasted text locally for direct-context loading."""
+    settings = get_settings()
+    directory = target_dir or settings.PDF_UPLOAD_DIR
+    directory.mkdir(parents=True, exist_ok=True)
+
+    safe_name = sanitize_filename(title)
+    if not safe_name.lower().endswith(".txt"):
+        safe_name = f"{safe_name}.txt"
+
+    dest = directory / f"{document_id}_{safe_name}"
+    dest.write_text(text, encoding="utf-8")
+    return dest
+
+
+def format_pages_as_text(pages: list[tuple[int, str]]) -> str:
+    """Format extracted (page_num, text) pairs into a single prompt-ready string."""
+    if len(pages) == 1:
+        return pages[0][1]
+    return "\n\n".join(f"[Page {page_num}]\n{text}" for page_num, text in pages)
+
+
 def extract_pages_from_pdf(content: bytes) -> tuple[int, list[tuple[int, str]]]:
     """Extract non-empty page texts from PDF bytes using PyMuPDF.
 

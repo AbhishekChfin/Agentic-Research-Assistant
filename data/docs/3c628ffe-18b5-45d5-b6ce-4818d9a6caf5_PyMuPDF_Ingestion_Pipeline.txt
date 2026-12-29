@@ -1,0 +1,1 @@
+PyMuPDF extracts text page by page from uploaded PDFs, enforces a maximum token limit before chunking, and splits paragraphs using recursive character splitting.

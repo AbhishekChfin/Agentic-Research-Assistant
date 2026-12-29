@@ -44,7 +44,6 @@ class ResearchTaskRepository(BaseRepository[ResearchTaskRecord]):
         )
         self.session.add(entry)
         self.session.commit()
-        self.session.refresh(entry)
         return entry
 
     def update_progress(
@@ -89,5 +88,4 @@ class ResearchTaskRepository(BaseRepository[ResearchTaskRecord]):
 
         self.session.add(task)
         self.session.commit()
-        self.session.refresh(task)
         return task

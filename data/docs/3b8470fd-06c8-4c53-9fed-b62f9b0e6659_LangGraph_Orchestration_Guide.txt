@@ -1,0 +1,1 @@
+LangGraph models multi-agent workflows as stateful graphs with conditional routing, parallel Send fan-out, and PostgreSQL checkpointing for durable execution.

@@ -12,6 +12,7 @@ from app.api.router import api_router
 from app.core.config import get_settings
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import get_logger, setup_logging
+from app.integrations.database.memory import ensure_langgraph_persistence_setup
 from app.integrations.database.postgres import (
     check_postgres_health,
     create_tables,
@@ -30,7 +31,8 @@ async def lifespan(_: FastAPI):
     if settings.APP_ENV != "test":
         try:
             create_tables()
-            logger.info("Database tables verified.")
+            ensure_langgraph_persistence_setup()
+            logger.info("Database and LangGraph persistence tables verified.")
         except Exception as exc:
             logger.warning("Could not initialize PostgreSQL tables at startup: %s", exc)
     yield

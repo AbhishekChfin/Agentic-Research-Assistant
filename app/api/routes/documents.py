@@ -19,14 +19,16 @@ router = APIRouter(prefix="/documents", tags=["documents"])
 async def upload_pdf(
     file: UploadFile = File(...),
     max_tokens: int | None = Query(default=None, ge=1),
+    force_rag: bool = Query(default=False),
     service: DocumentService = Depends(get_document_service),
 ) -> IngestedDocumentResult:
-    """Upload a PDF, validate token budget via PyMuPDF, chunk, embed, and index in Qdrant."""
+    """Upload a PDF, validate token budget via PyMuPDF, and route to direct context or Qdrant RAG."""
     content = await file.read()
     return service.ingest_pdf_bytes(
         filename=file.filename or "uploaded.pdf",
         content=content,
         max_tokens=max_tokens,
+        force_rag=force_rag,
     )
 
 
@@ -35,11 +37,12 @@ def ingest_pasted_text(
     payload: TextIngestRequest,
     service: DocumentService = Depends(get_document_service),
 ) -> IngestedDocumentResult:
-    """Ingest pasted or written text for semantic retrieval during research."""
+    """Ingest pasted or written text for direct context or Qdrant RAG."""
     return service.ingest_text(
         title=payload.title,
         text=payload.text,
         max_tokens=payload.max_tokens,
+        force_rag=payload.force_rag,
     )
 
 

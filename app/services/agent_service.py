@@ -19,6 +19,7 @@ from app.integrations.database.memory import MemoryManager, get_memory_manager
 from app.integrations.database.postgres import get_session_factory
 from app.models.database import ResearchTaskRecord
 from app.repositories.task_repository import ResearchTaskRepository
+from app.schemas.agent import EvidenceItem
 from app.schemas.request import ResearchRequest
 from app.schemas.response import (
     ExecutionLogEntryResponse,
@@ -114,16 +115,37 @@ class AgentService:
             repo.update_progress(task, status="running", current_phase="starting")
             repo.append_log(task_id, step_name="starting", status="running", detail="Workflow started.")
 
+            direct_name: str | None = None
+            direct_text = ""
+            initial_findings: list[EvidenceItem] = []
+            if task.document_id:
+                loaded = DocumentService(db=session).load_direct_context(task.document_id)
+                if loaded is not None:
+                    direct_name, direct_text = loaded
+                    initial_findings.append(
+                        EvidenceItem(
+                            subtask_id="direct_context",
+                            claim=direct_text,
+                            source_title=direct_name,
+                            source_url="",
+                            confidence=1.0,
+                            source_type="rag",
+                        )
+                    )
+
             with self._open_persistence() as (checkpointer, store):
                 graph = build_research_graph(checkpointer=checkpointer, store=store)
                 initial_state = self.memory_manager.init_working_state(
                     task.query,
                     user_id=task.user_id,
                     document_id=task.document_id,
+                    document_name=direct_name,
+                    direct_context=direct_text,
+                    initial_findings=initial_findings,
                 )
                 config = {"configurable": {"thread_id": task.thread_id}}
 
-                accumulated_findings: list[dict] = []
+                accumulated_findings: list[dict] = _serialize_item(initial_findings)
                 accumulated_trace: list[str] = []
 
                 for update in graph.stream(initial_state, config=config, stream_mode="updates"):
